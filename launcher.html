@@ -9,15 +9,19 @@
 <body>
 <button id="open">Open the map</button>
 <p id="msg">Opens full screen. Use Close map to return to the table.</p>
-<script src="obr-sdk.js"></script>
+<script src="obr-sdk.js?v=3"></script>
 <script>
   const OBR = window.OBRSDK.default;
+  const V = new URLSearchParams(location.search).get("v") || "1"; // bump v in manifest.json after each update
+  let opening = false;
   async function openMap() {
+    if (opening) return; opening = true;
     try {
-      const url = new URL("index.html?obr=1&modal=1", location.href).href;
+      const url = new URL("index.html?obr=1&modal=1&v=" + encodeURIComponent(V), location.href).href;
       await OBR.modal.open({ id: "flanaess-map", url, fullScreen: true });
       await OBR.action.close();
     } catch (e) { document.getElementById("msg").textContent = "Could not open the map: " + e.message; }
+    setTimeout(() => { opening = false; }, 1500);
   }
   document.getElementById("open").onclick = openMap;
   // Open only when the person clicks the toolbar button, never when the room loads.

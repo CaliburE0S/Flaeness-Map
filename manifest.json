@@ -1,12 +1,12 @@
 {
   "name": "Flanaess Map Pins",
-  "version": "1.0.0",
+  "version": "1.0.3",
   "manifest_version": 1,
   "description": "Greyhawk map with shared location pins and a travel distance checker.",
   "action": {
     "title": "Flanaess Map",
     "icon": "https://CaliburE0S.github.io/Flaeness-Map/icon.svg",
-    "popover": "https://CaliburE0S.github.io/Flaeness-Map/launcher.html",
+    "popover": "https://CaliburE0S.github.io/Flaeness-Map/launcher.html?v=3",
     "width": 260,
     "height": 130
   }

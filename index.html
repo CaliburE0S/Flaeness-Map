@@ -1268,7 +1268,7 @@ const loadScript = src => new Promise((ok, fail) => {
   document.head.append(s);
 });
 async function initObr() {
-  await loadScript("obr-sdk.js");
+  await loadScript("obr-sdk.js?v=" + (params.get("v") || "1"));
   const OBR = window.OBRSDK.default;
   await new Promise((ok, fail) => {
     if (OBR.isReady) return ok();
