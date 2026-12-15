@@ -1276,6 +1276,12 @@ async function initObr() {
   });
   const role = await OBR.player.getRole();
   LOCKED_PLAYER = role !== "GM";
+  if (!OBR_MODAL) { // popover mode: size the window to most of the browser window
+    try {
+      await OBR.action.setWidth(Math.max(500, Math.min(1800, Math.round(window.outerWidth * 0.92))));
+      await OBR.action.setHeight(Math.max(400, Math.min(1100, Math.round(window.outerHeight * 0.8))));
+    } catch { /* keep the manifest size */ }
+  }
   const obrStore = new ObrStore(OBR, role, CONFIG.mapId);
   if (obrStore.gm) {
     // Fresh browser for the GM: recover the pins players can already see, so nothing visible is lost.
