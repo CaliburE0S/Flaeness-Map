@@ -5,8 +5,8 @@
   "description": "Greyhawk map with shared location pins and a travel distance checker.",
   "action": {
     "title": "Flanaess Map",
-    "icon": "https://YOURNAME.github.io/REPONAME/icon.svg",
-    "popover": "https://YOURNAME.github.io/REPONAME/launcher.html",
+    "icon": "https://CaliburE0S.github.io/Flaeness-Map/icon.svg",
+    "popover": "https://CaliburE0S.github.io/Flaeness-Map/launcher.html",
     "width": 260,
     "height": 130
   }
