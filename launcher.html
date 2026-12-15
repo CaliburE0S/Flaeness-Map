@@ -20,6 +20,10 @@
     } catch (e) { document.getElementById("msg").textContent = "Could not open the map: " + e.message; }
   }
   document.getElementById("open").onclick = openMap;
-  OBR.onReady(openMap);
+  // Open only when the person clicks the toolbar button, never when the room loads.
+  OBR.onReady(async () => {
+    OBR.action.onOpenChange(open => { if (open) openMap(); });
+    if (await OBR.action.isOpen()) openMap();
+  });
 </script>
 </body></html>

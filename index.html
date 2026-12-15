@@ -239,6 +239,7 @@
 <body>
 <div class="app">
   <header class="bar">
+    <button class="btn primary" id="closeBtn" hidden title="Close the map (Esc)">Close map (Esc)</button>
     <h1>Flanaess Map Pins</h1>
     <span class="status" id="status"></span>
     <button class="btn primary" id="addBtn" aria-pressed="false">Add pin</button>
@@ -246,7 +247,6 @@
     <button class="btn" id="labelsBtn" aria-pressed="false">Labels</button>
     <button class="btn" id="previewBtn" aria-pressed="false" title="See the map the way your players will">Player view</button>
     <button class="btn" id="exportBtn">Export</button>
-    <button class="btn" id="closeBtn" hidden>Close map</button>
     <button class="btn" id="importBtn">Import</button>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
   </header>
@@ -1286,10 +1286,17 @@ async function initObr() {
     else await obrStore.publish();
   }
   store = obrStore;
-  if (OBR_MODAL) {
-    $("closeBtn").hidden = false;
-    $("closeBtn").onclick = () => OBR.modal.close("flanaess-map");
-  }
+}
+function setupModalClose() {
+  if (!OBR_MODAL) return;
+  $("closeBtn").hidden = false;
+  const close = () => { try { window.OBRSDK.default.modal.close("flanaess-map"); } catch { toast("Could not close the map."); } };
+  $("closeBtn").onclick = close;
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || state.placing || measure.on) return;
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+    close();
+  });
 }
 
 (async function start() {
@@ -1297,6 +1304,7 @@ async function initObr() {
     try { await initObr(); }
     catch (e) { toast("Owlbear connection failed. Showing local pins only. " + e.message); }
   }
+  setupModalClose();
   if (LOCKED_PLAYER) document.title = "Flanaess Map";
   store.onChange(reload);
   reload();
