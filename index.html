@@ -1309,6 +1309,13 @@ function setupModalClose() {
 
 /* The map and tools start at once with this browser's own pins. If Owlbear connects, the shared
    store takes over a moment later. A slow or failed Owlbear connection never blocks the page. */
+if (OBR_MODE) { // temporary diagnostics: shows which mouse events reach the page
+  let evN = 0;
+  for (const t of ["pointerdown", "mousedown", "mouseup", "click"]) {
+    document.addEventListener(t, e => setStatus(`v${params.get("v") || "?"} ${t} on ${e.target.id || e.target.className || e.target.tagName} #${++evN}`), true);
+  }
+  setStatus("v" + (params.get("v") || "?") + " script running");
+}
 setupModalClose();
 store.onChange(reload);
 reload();
