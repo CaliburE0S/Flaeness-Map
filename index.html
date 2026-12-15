@@ -1,0 +1,1306 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flanaess Map Pins</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #16232b;
+    --ink-deep: #0f1a20;
+    --ink-raised: #1f313b;
+    --parch: #efe4c6;
+    --parch-dim: #b9ac8c;
+    --brass: #c99a3b;
+    --oxblood: #b8402f;
+    --line: rgba(239, 228, 198, .16);
+    --display: "IM Fell English", Georgia, "Times New Roman", serif;
+    --body: "Alegreya Sans", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--ink-deep);
+    color: var(--parch);
+    font: 16px/1.45 var(--body);
+    overflow: hidden;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+  }
+
+  /* ---------- top bar ---------- */
+  .bar {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 8px 14px;
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    background: var(--ink-deep);
+    border-bottom: 1px solid var(--line);
+  }
+  .bar h1 {
+    font: 400 22px/1 var(--display);
+    margin: 0 auto 0 0;
+    letter-spacing: .01em;
+  }
+  .bar .status { font-size: 14px; color: var(--parch-dim); }
+  .btn {
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 6px 12px;
+    cursor: pointer;
+    min-height: 34px;
+  }
+  .btn:hover { border-color: var(--parch-dim); }
+  .btn[aria-pressed="true"] { background: var(--ink-raised); border-color: var(--brass); }
+  .btn.primary { background: var(--brass); color: #1a1408; border-color: var(--brass); font-weight: 700; }
+  .btn.primary[aria-pressed="true"] { background: #e2b550; }
+  .btn.danger { border-color: var(--oxblood); color: #f0b0a4; }
+  .btn.danger.armed { background: var(--oxblood); color: #fff; }
+
+  /* ---------- map ---------- */
+  .viewport {
+    position: relative;
+    overflow: hidden;
+    background: var(--ink-deep);
+    touch-action: none;
+    cursor: grab;
+    user-select: none; -webkit-user-select: none;
+  }
+  .viewport.dragging { cursor: grabbing; }
+  .viewport.placing { cursor: crosshair; }
+  #mapCanvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .stage img { display: block; max-width: none; pointer-events: none; -webkit-user-drag: none; }
+
+  .banner {
+    position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+    background: var(--brass); color: #1a1408; font-weight: 700;
+    padding: 6px 14px; border-radius: 4px; z-index: 5;
+    box-shadow: 0 2px 10px rgba(0,0,0,.35);
+  }
+  .zoom {
+    position: absolute; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: grid; gap: 6px; z-index: 5;
+  }
+  .zoom .btn { background: rgba(15,26,32,.88); width: 38px; min-height: 38px; padding: 0; font-size: 20px; }
+
+  /* ---------- pins ---------- */
+  .pin {
+    position: absolute;
+    width: 26px; height: 34px;
+    transform: translate(-50%, -100%) scale(var(--inv, 1));
+    transform-origin: 50% 100%;
+    cursor: pointer;
+    touch-action: none;
+    z-index: 1;
+  }
+  .pin svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 2px 2px rgba(0,0,0,.55)); overflow: visible; }
+  .pin .shell { stroke: #fdf6e3; stroke-width: 1.8; }
+  .pin.hidden-from-players { opacity: .72; }
+  .pin.hidden-from-players .shell { stroke-dasharray: 2.6 2.2; }
+  .pin.sel { z-index: 4; }
+  .pin.sel svg { filter: drop-shadow(0 0 0 transparent) drop-shadow(0 0 5px #fff3c4) drop-shadow(0 2px 2px rgba(0,0,0,.55)); }
+  .pin .lbl {
+    position: absolute; left: 100%; top: 2px; margin-left: 3px;
+    background: rgba(239,228,198,.95); color: #1b1b14;
+    font-size: 13px; font-weight: 700; line-height: 1.2;
+    padding: 2px 7px; border-radius: 3px; white-space: nowrap;
+    box-shadow: 0 1px 4px rgba(0,0,0,.4);
+    display: none; pointer-events: none;
+  }
+  .labels-on .pin .lbl, .pin:hover .lbl, .pin.sel .lbl { display: block; }
+  .pin:hover { z-index: 3; }
+
+  /* ---------- side panel ---------- */
+  .side {
+    background: var(--ink);
+    border-left: 1px solid var(--line);
+    display: flex; flex-direction: column;
+    min-height: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .side h2 { font: 400 22px/1.1 var(--display); margin: 0; }
+  .side-head { padding: 14px 16px 10px; display: grid; gap: 10px; }
+  .side-body { overflow-y: auto; padding: 0 16px 16px; flex: 1; min-height: 0; }
+  .field { display: grid; gap: 4px; margin-bottom: 14px; }
+  .field > label, .field > .lab { font-weight: 700; font-size: 15px; }
+  .hint { font-size: 14px; color: var(--parch-dim); margin: 0; }
+  input[type=text], input[type=search], select, textarea {
+    width: 100%;
+    background: var(--ink-deep);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 8px 10px;
+  }
+  textarea { resize: vertical; min-height: 96px; line-height: 1.45; }
+  .check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .check input { margin-top: 4px; width: 18px; height: 18px; accent-color: var(--brass); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 3px 10px 3px 8px; background: transparent; cursor: pointer; font-size: 14px;
+  }
+  .chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); display: inline-block; }
+  .chip[aria-pressed="false"] { opacity: .45; }
+
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li button {
+    display: grid; grid-template-columns: 14px 1fr; gap: 10px;
+    width: 100%; text-align: left; background: none; border: 0;
+    border-top: 1px solid var(--line);
+    padding: 10px 2px; cursor: pointer;
+  }
+  .list li button:hover { background: var(--ink-raised); }
+  .list .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); margin-top: 5px; }
+  .list .t { font-weight: 700; }
+  .list .s { color: var(--parch-dim); font-size: 14px; display: block;
+    overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .tag { font-size: 13px; color: var(--brass); margin-left: 6px; font-weight: 500; }
+  .empty { color: var(--parch-dim); padding: 18px 0; }
+
+  .readonly-desc { white-space: pre-wrap; margin: 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    background: var(--parch); color: #1b1b14; padding: 8px 16px; border-radius: 4px;
+    font-weight: 700; z-index: 20; box-shadow: 0 4px 16px rgba(0,0,0,.4);
+  }
+  /* ---------- distance tool ---------- */
+  .mroute { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+  .mroute polyline { fill: none; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .mroute .casing { stroke: #16232b; stroke-width: 6px; opacity: .9; }
+  .mroute .line { stroke: #ffd45e; stroke-width: 3px; }
+  .mroute .free { stroke-dasharray: 8 7; }
+  .wp {
+    position: absolute; width: 24px; height: 24px; box-sizing: border-box;
+    transform: translate(-50%, -50%) scale(var(--inv, 1)); transform-origin: 50% 50%;
+    border-radius: 50%; background: #16232b; color: #ffe9a8; border: 2px solid #ffd45e;
+    font: 700 13px/20px var(--body); text-align: center;
+    cursor: grab; touch-action: none; z-index: 3;
+    box-shadow: 0 1px 4px rgba(0,0,0,.6);
+  }
+  .wp.cal { background: #ffd45e; color: #16232b; border-color: #16232b; }
+  .wp .d {
+    position: absolute; left: 100%; top: 50%; transform: translateY(-50%); margin-left: 5px;
+    background: rgba(15,26,32,.93); color: #ffe9a8; padding: 1px 7px; border-radius: 3px;
+    font-size: 13px; white-space: nowrap; pointer-events: none;
+  }
+  .measure {
+    position: absolute; left: 12px; top: 12px; width: min(290px, calc(100% - 24px));
+    max-height: calc(100% - 24px); overflow-y: auto; z-index: 6;
+    background: rgba(15,26,32,.95); border: 1px solid var(--line); border-radius: 6px;
+    padding: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.45); cursor: default;
+  }
+  .measure .m-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .measure h3 { font: 400 20px/1 var(--display); margin: 0; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
+  .seg button { background: transparent; border: 1px solid var(--line); padding: 6px 8px; cursor: pointer; min-height: 34px; }
+  .seg button:first-child { border-radius: 4px 0 0 4px; }
+  .seg button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+  .seg button[aria-pressed="true"] { background: var(--ink-raised); border-color: var(--brass); color: var(--parch); font-weight: 700; }
+  .seg button[aria-pressed="true"] + button { border-left: 1px solid var(--brass); }
+  .m-total { font: 400 34px/1.1 var(--display); }
+  .m-total small { font: 400 16px var(--body); color: var(--parch-dim); }
+  .m-time { color: var(--parch-dim); margin: 2px 0 8px; min-height: 1.4em; }
+  .m-pace { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 15px; }
+  .m-pace input, .m-cal input { width: 74px; background: var(--ink-deep); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; }
+  .m-legs { margin: 0 0 8px; padding-left: 20px; font-size: 14px; color: var(--parch-dim); }
+  .m-legs li { margin: 3px 0; }
+  .m-flip { margin-left: 6px; padding: 1px 8px; font-size: 12px; background: transparent; color: var(--parch-dim); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .m-flip:hover { border-color: var(--brass); color: var(--parch); }
+  .m-cal { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; display: grid; gap: 8px; }
+  .measure .hint { margin: 0 0 8px; }
+
+  [hidden] { display: none !important; }
+
+  @media (max-width: 820px) {
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 44dvh; }
+    .side { border-left: 0; border-top: 1px solid var(--line); }
+    .bar h1 { font-size: 19px; }
+    .bar .status { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <h1>Flanaess Map Pins</h1>
+    <span class="status" id="status"></span>
+    <button class="btn primary" id="addBtn" aria-pressed="false">Add pin</button>
+    <button class="btn" id="measureBtn" aria-pressed="false" title="Measure travel distance">Measure</button>
+    <button class="btn" id="labelsBtn" aria-pressed="false">Labels</button>
+    <button class="btn" id="previewBtn" aria-pressed="false" title="See the map the way your players will">Player view</button>
+    <button class="btn" id="exportBtn">Export</button>
+    <button class="btn" id="closeBtn" hidden>Close map</button>
+    <button class="btn" id="importBtn">Import</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden>
+  </header>
+
+  <main class="viewport" id="vp" aria-label="Map of the Flanaess">
+    <canvas id="mapCanvas"></canvas>
+    <div class="stage" id="stage"></div>
+    <div class="banner" id="banner" hidden>Click the map to drop a pin. Esc cancels.</div>
+    <div class="banner" id="mBanner" hidden></div>
+    <section class="measure" id="measureCard" hidden aria-label="Distance measurement">
+      <div class="m-head"><h3>Measure distance</h3><button class="btn" id="mDone">Done</button></div>
+      <div class="seg" role="group" aria-label="Route type">
+        <button id="mRoads" aria-pressed="true">Follow roads</button>
+        <button id="mFree" aria-pressed="false">Free form</button>
+      </div>
+      <div class="m-total"><span id="mMiles">0</span> <small>miles</small></div>
+      <div class="m-time" id="mTime"></div>
+      <label class="m-pace" for="mPace">Travel <input type="number" id="mPace" min="1" max="500" step="1" value="24"> miles per day</label>
+      <ol class="m-legs" id="mLegs"></ol>
+      <p class="hint" id="mHint"></p>
+      <div class="row">
+        <button class="btn" id="mUndo">Undo point</button>
+        <button class="btn" id="mClear">Clear</button>
+        <button class="btn" id="mCalBtn">Calibrate</button>
+      </div>
+      <div class="m-cal" id="mCalForm" hidden>
+        <label for="mCalMiles">Miles between your two points</label>
+        <div class="row"><input type="number" id="mCalMiles" min="0.1" step="any" value="100"><button class="btn primary" id="mCalApply">Apply</button><button class="btn" id="mCalCancel">Cancel</button></div>
+      </div>
+      <div class="m-cal" id="mScaleNote" hidden>
+        <span class="hint" id="mScaleText"></span>
+        <div class="row"><button class="btn" id="mScaleReset">Use scale bar default</button></div>
+      </div>
+    </section>
+    <div class="zoom">
+      <button class="btn" id="zin" aria-label="Zoom in">+</button>
+      <button class="btn" id="zout" aria-label="Zoom out">&minus;</button>
+      <button class="btn" id="zfit" aria-label="Fit map to window" style="font-size:13px">Fit</button>
+    </div>
+  </main>
+
+  <aside class="side" aria-label="Pins">
+    <div id="listView" style="display:flex;flex-direction:column;min-height:0;flex:1">
+      <div class="side-head">
+        <h2 id="listTitle">Pins</h2>
+        <input type="search" id="search" placeholder="Search titles, descriptions, notes" aria-label="Search pins">
+        <div class="chips" id="chips"></div>
+      </div>
+      <div class="side-body"><ul class="list" id="list"></ul></div>
+    </div>
+    <div id="detailView" hidden style="display:none;flex-direction:column;min-height:0;flex:1">
+      <div class="side-head">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <button class="btn" id="backBtn">All pins</button>
+          <button class="btn" id="centerBtn">Show on map</button>
+        </div>
+      </div>
+      <div class="side-body" id="detailBody"></div>
+    </div>
+  </aside>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="roads.js"></script>
+<script>
+/* =====================================================================
+   CONFIG
+   To go online later: set remoteUrl to your API and share the player link
+   (index.html?view=player). Nothing else in the app needs to change.
+   ===================================================================== */
+const CONFIG = {
+  mapId: "map16",          // lets you add more maps later without mixing pins
+  mapImage: "map.jpg",
+  remoteUrl: null,         // e.g. "https://your-api.example.com"
+  pollMs: 5000,            // how often viewers check for new pins
+};
+
+const CATEGORIES = {
+  settlement: { label: "Settlement", color: "#d4a53c" },
+  dungeon:    { label: "Dungeon",    color: "#7b4bb5" },
+  quest:      { label: "Quest",      color: "#1f8a9e" },
+  danger:     { label: "Danger",     color: "#c0392b" },
+  landmark:   { label: "Landmark",   color: "#3f8a3a" },
+  note:       { label: "Note",       color: "#5d7280" },
+};
+
+/* A pin looks like this. x and y are fractions of the image (0 to 1),
+   so they stay correct at any zoom or image resolution, on any device.
+   {
+     id, mapId, x, y,
+     title, category,
+     description,   // shown to players
+     notes,         // DM only
+     revealed,      // false = players cannot see the pin at all
+     createdAt, updatedAt
+   }
+*/
+
+/* =====================================================================
+   STORAGE LAYER
+   The app only talks to a "store" with these methods:
+     list() save(pin) remove(id) onChange(cb) label
+   LocalStore keeps pins in this browser. RemoteStore talks to a server.
+   ===================================================================== */
+const uid = () => (crypto.randomUUID ? crypto.randomUUID()
+  : "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+
+class LocalStore {
+  constructor(mapId) {
+    this.key = "flanaess-pins:" + mapId;
+    this.cbs = [];
+    this.label = "Saved on this device";
+    window.addEventListener("storage", e => { if (e.key === this.key) this.cbs.forEach(f => f()); });
+  }
+  _read() { try { return JSON.parse(localStorage.getItem(this.key) || "[]"); } catch { return []; } }
+  _write(arr) {
+    try { localStorage.setItem(this.key, JSON.stringify(arr)); }
+    catch { toast("Could not save. Export your pins to keep a copy."); }
+  }
+  async list() { return this._read(); }
+  async save(pin) {
+    const a = this._read(); const i = a.findIndex(p => p.id === pin.id);
+    if (i >= 0) a[i] = pin; else a.push(pin);
+    this._write(a);
+  }
+  async remove(id) { this._write(this._read().filter(p => p.id !== id)); }
+  onChange(cb) { this.cbs.push(cb); }
+}
+
+/* Expected API (simple REST, any backend will do):
+     GET    {base}/maps/{mapId}/pins        -> [pin, ...]
+     PUT    {base}/maps/{mapId}/pins/{id}   body: pin
+     DELETE {base}/maps/{mapId}/pins/{id}
+   For players, the SERVER must leave out unrevealed pins and strip `notes`.
+   Hiding things only in the browser is not secure. */
+class RemoteStore {
+  constructor(base, mapId, pollMs, headers = {}) {
+    this.base = base.replace(/\/$/, ""); this.mapId = mapId;
+    this.headers = { "Content-Type": "application/json", ...headers };
+    this.cbs = []; this.sig = null; this.label = "Live";
+    setInterval(() => this._poll(), pollMs);
+  }
+  _url(id) { return `${this.base}/maps/${this.mapId}/pins${id ? "/" + id : ""}`; }
+  async list() {
+    const r = await fetch(this._url(), { headers: this.headers });
+    if (!r.ok) throw new Error("List failed: " + r.status);
+    const data = await r.json(); this.sig = JSON.stringify(data); return data;
+  }
+  async save(pin) {
+    const r = await fetch(this._url(pin.id), { method: "PUT", headers: this.headers, body: JSON.stringify(pin) });
+    if (!r.ok) throw new Error("Save failed: " + r.status);
+  }
+  async remove(id) { await fetch(this._url(id), { method: "DELETE", headers: this.headers }); }
+  onChange(cb) { this.cbs.push(cb); }
+  async _poll() {
+    try {
+      const r = await fetch(this._url(), { headers: this.headers });
+      if (!r.ok) return;
+      const s = JSON.stringify(await r.json());
+      if (s !== this.sig) { this.sig = s; this.cbs.forEach(f => f()); }
+    } catch { /* offline, try next time */ }
+  }
+}
+
+/* Owlbear Rodeo mode (index.html?obr=1, opened by the extension).
+   The GM keeps the full pin data (notes, hidden pins) in this browser and publishes only the
+   player-safe version (revealed pins, no notes) to the room's shared metadata. Players read that.
+   Room metadata is split into small chunks so a long pin list never hits a size limit. */
+const OBR_NS = "app.flanaess.mappins";
+const OBR_CHUNK = 4000;
+class ObrStore {
+  constructor(OBR, role, mapId) {
+    this.OBR = OBR; this.gm = role === "GM"; this.cbs = []; this.prevN = 0; this.sig = null; this.pubTimer = null;
+    this.label = this.gm ? "Shared with your players" : "Live from your GM";
+    if (this.gm) { this.local = new LocalStore(mapId); this.local.onChange(() => this.cbs.forEach(f => f())); }
+    else OBR.room.onMetadataChange(md => {
+      const s = JSON.stringify(this._parse(md));
+      if (s !== this.sig) { this.sig = s; this.cbs.forEach(f => f()); }
+    });
+  }
+  _parse(md) {
+    const n = Number(md[OBR_NS + "/n"]) || 0; let txt = "";
+    for (let i = 0; i < n; i++) txt += md[OBR_NS + "/" + i] || "";
+    try { const a = JSON.parse(txt || "[]"); return Array.isArray(a) ? a : []; } catch { return []; }
+  }
+  async list() {
+    if (this.gm) return this.local.list();
+    const pins = this._parse(await this.OBR.room.getMetadata());
+    this.sig = JSON.stringify(pins); return pins;
+  }
+  async save(pin) { if (!this.gm) return; await this.local.save(pin); this._schedule(); }
+  async remove(id) { if (!this.gm) return; await this.local.remove(id); this._schedule(); }
+  onChange(cb) { this.cbs.push(cb); }
+  _schedule() { clearTimeout(this.pubTimer); this.pubTimer = setTimeout(() => this.publish().catch(() => toast("Could not update your players. Check your connection.")), 500); }
+  async publish() {
+    const pins = (await this.local.list()).filter(p => p.revealed).map(p => ({
+      id: p.id, mapId: p.mapId, x: p.x, y: p.y, title: p.title, category: p.category,
+      description: p.description, notes: "", revealed: true, createdAt: p.createdAt, updatedAt: p.updatedAt,
+    }));
+    const txt = JSON.stringify(pins), chunks = [];
+    for (let i = 0; i < txt.length; i += OBR_CHUNK) chunks.push(txt.slice(i, i + OBR_CHUNK));
+    const upd = { [OBR_NS + "/n"]: chunks.length };
+    chunks.forEach((c, i) => (upd[OBR_NS + "/" + i] = c));
+    for (let i = chunks.length; i < this.prevN; i++) upd[OBR_NS + "/" + i] = undefined;
+    await this.OBR.room.setMetadata(upd);
+    this.prevN = chunks.length;
+  }
+}
+
+let store = CONFIG.remoteUrl
+  ? new RemoteStore(CONFIG.remoteUrl, CONFIG.mapId, CONFIG.pollMs)
+  : new LocalStore(CONFIG.mapId);
+
+/* =====================================================================
+   STATE
+   ===================================================================== */
+const params = new URLSearchParams(location.search);
+let LOCKED_PLAYER = params.get("view") === "player";
+const OBR_MODE = params.get("obr") === "1", OBR_MODAL = params.get("modal") === "1";
+
+const state = {
+  pins: [],
+  selectedId: null,
+  placing: false,
+  previewAsPlayer: false,
+  showLabels: false,
+  search: "",
+  hiddenCats: new Set(),
+};
+const isPlayer = () => LOCKED_PLAYER || state.previewAsPlayer;
+const $ = id => document.getElementById(id);
+
+function el(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.style.cssText = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, "");
+    else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return n;
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600);
+}
+
+/* =====================================================================
+   MAP VIEWPORT (pan, zoom, pinch)
+   ===================================================================== */
+const vp = $("vp"), stage = $("stage"), canvas = $("mapCanvas"), ctx = canvas.getContext("2d");
+const img = new Image(); img.decoding = "async"; img.src = CONFIG.mapImage;
+/* IMG_W / IMG_H are logical map units, not pixels. The image file can be any resolution. */
+let IMG_W = 2576, IMG_H = 2002;
+const view = { x: 0, y: 0, k: 1 };
+let minK = 0.2, MAX_K = 3;
+
+let drawQueued = false;
+function scheduleDraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; drawMap(); });
+}
+function resizeCanvas() {
+  const r = vp.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  scheduleDraw();
+}
+/* Draw only the visible part of the image, so huge map files stay smooth. */
+function drawMap() {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!img.complete || !img.naturalWidth) return;
+  const cw = canvas.width / dpr, ch = canvas.height / dpr, s = img.naturalWidth / IMG_W;
+  const lx0 = Math.max(0, -view.x / view.k), ly0 = Math.max(0, -view.y / view.k);
+  const lx1 = Math.min(IMG_W, (cw - view.x) / view.k), ly1 = Math.min(IMG_H, (ch - view.y) / view.k);
+  if (lx1 <= lx0 || ly1 <= ly0) return;
+  ctx.scale(dpr, dpr);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, lx0 * s, ly0 * s, (lx1 - lx0) * s, (ly1 - ly0) * s,
+    view.x + lx0 * view.k, view.y + ly0 * view.k, (lx1 - lx0) * view.k, (ly1 - ly0) * view.k);
+}
+function applyView() {
+  stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
+  stage.style.setProperty("--inv", String(1 / view.k));
+  scheduleDraw();
+}
+function sizeStage() {
+  IMG_H = Math.round(IMG_W * img.naturalHeight / img.naturalWidth);
+  MAX_K = Math.max(3, (img.naturalWidth / IMG_W) * 2);   // allow zooming past native pixels
+  stage.style.width = IMG_W + "px"; stage.style.height = IMG_H + "px";
+}
+function fitView() {
+  const r = vp.getBoundingClientRect();
+  const k = Math.min(r.width / IMG_W, r.height / IMG_H);
+  minK = k * 0.85;
+  view.k = k; view.x = (r.width - IMG_W * k) / 2; view.y = (r.height - IMG_H * k) / 2;
+  applyView();
+}
+function zoomAt(cx, cy, factor) {
+  const r = vp.getBoundingClientRect();
+  const px = cx - r.left, py = cy - r.top;
+  const nk = Math.max(minK, Math.min(MAX_K, view.k * factor));
+  const f = nk / view.k;
+  view.x = px - (px - view.x) * f; view.y = py - (py - view.y) * f; view.k = nk;
+  applyView();
+}
+function toNorm(clientX, clientY) {
+  const r = vp.getBoundingClientRect();
+  return {
+    x: ((clientX - r.left - view.x) / view.k) / IMG_W,
+    y: ((clientY - r.top - view.y) / view.k) / IMG_H,
+  };
+}
+function centerOn(pin, atLeast = 0.7) {
+  const r = vp.getBoundingClientRect();
+  view.k = Math.max(view.k, Math.min(atLeast, MAX_K));
+  view.x = r.width / 2 - pin.x * IMG_W * view.k;
+  view.y = r.height / 2 - pin.y * IMG_H * view.k;
+  applyView();
+}
+
+function onImageReady() { sizeStage(); resizeCanvas(); fitView(); renderPins(); }
+img.addEventListener("load", onImageReady);
+if (img.complete && img.naturalWidth) onImageReady();
+img.addEventListener("error", () => toast("Could not load map.jpg. Keep it in the same folder as index.html."));
+window.addEventListener("resize", () => { resizeCanvas(); if (view.k <= minK / 0.85 * 1.001) fitView(); });
+
+const ptrs = new Map();
+let pan = null, lastPinch = null;
+
+vp.addEventListener("pointerdown", e => {
+  if (e.target.closest(".pin, .wp, .zoom, .measure")) return;
+  vp.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) pan = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
+  else { pan = null; lastPinch = pinchInfo(); }
+});
+vp.addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size >= 2 && lastPinch) {
+    const now = pinchInfo();
+    view.x += now.cx - lastPinch.cx; view.y += now.cy - lastPinch.cy;
+    zoomAt(now.cx, now.cy, now.d / lastPinch.d);
+    lastPinch = now;
+  } else if (pan) {
+    const dx = e.clientX - pan.sx, dy = e.clientY - pan.sy;
+    if (!pan.moved && Math.hypot(dx, dy) > 4) { pan.moved = true; vp.classList.add("dragging"); }
+    if (pan.moved) { view.x = pan.vx + dx; view.y = pan.vy + dy; applyView(); }
+  }
+});
+function endPointer(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  vp.classList.remove("dragging");
+  if (ptrs.size < 2) lastPinch = null;
+  if (pan && !pan.moved && ptrs.size === 0 && e.type === "pointerup") onMapClick(e);
+  if (ptrs.size === 0) pan = null;
+}
+vp.addEventListener("pointerup", endPointer);
+vp.addEventListener("pointercancel", endPointer);
+function pinchInfo() {
+  const [a, b] = [...ptrs.values()];
+  return { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+}
+vp.addEventListener("wheel", e => {
+  if (e.target.closest(".measure")) return;
+  e.preventDefault();
+  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+}, { passive: false });
+vp.addEventListener("dblclick", e => {
+  if (e.target.closest(".pin, .wp, .zoom, .measure")) return;
+  if (!isPlayer() && !measure.on) createPinAt(toNorm(e.clientX, e.clientY));
+});
+$("zin").onclick = () => { const r = vp.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.4); };
+$("zout").onclick = () => { const r = vp.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / 1.4); };
+$("zfit").onclick = fitView;
+
+function onMapClick(e) {
+  if (measure.on) {
+    const n = toNorm(e.clientX, e.clientY);
+    if (n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1) measureClick(n);
+    return;
+  }
+  if (state.placing) {
+    const n = toNorm(e.clientX, e.clientY);
+    if (n.x >= 0 && n.x <= 1 && n.y >= 0 && n.y <= 1) { setPlacing(false); createPinAt(n); }
+  } else if (state.selectedId) {
+    select(null);
+  }
+}
+
+/* =====================================================================
+   PINS
+   ===================================================================== */
+const visiblePins = () => {
+  const q = state.search.trim().toLowerCase();
+  return state.pins.filter(p => {
+    if (isPlayer() && !p.revealed) return false;
+    if (state.hiddenCats.has(p.category)) return false;
+    if (!q) return true;
+    const hay = [p.title, p.description, isPlayer() ? "" : p.notes].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+};
+const getPin = id => state.pins.find(p => p.id === id);
+
+function pinSvg(color) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 32");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("class", "shell");
+  path.setAttribute("d", "M12 31C12 31 2 19.5 2 12a10 10 0 0 1 20 0c0 7.5-10 19-10 19z");
+  path.setAttribute("fill", color);
+  const dot = document.createElementNS(ns, "circle");
+  dot.setAttribute("cx", "12"); dot.setAttribute("cy", "12"); dot.setAttribute("r", "3.6");
+  dot.setAttribute("fill", "#fdf6e3");
+  svg.append(path, dot);
+  return svg;
+}
+
+function renderPins() {
+  stage.querySelectorAll(".pin").forEach(n => n.remove());
+  vp.classList.toggle("labels-on", state.showLabels);
+  for (const p of visiblePins()) {
+    const cat = CATEGORIES[p.category] || CATEGORIES.note;
+    const node = el("div", {
+      class: "pin" + (p.id === state.selectedId ? " sel" : "") + (!p.revealed ? " hidden-from-players" : ""),
+      "data-id": p.id, role: "button", tabindex: "0",
+      "aria-label": p.title || "Untitled pin",
+      style: `left:${p.x * IMG_W}px; top:${p.y * IMG_H}px`,
+    }, pinSvg(cat.color), el("span", { class: "lbl" }, p.title || "Untitled pin"));
+    attachPinHandlers(node, p.id);
+    stage.append(node);
+  }
+}
+
+function attachPinHandlers(node, id) {
+  let drag = null;
+  node.addEventListener("pointerdown", e => {
+    e.stopPropagation();
+    node.setPointerCapture(e.pointerId);
+    drag = { sx: e.clientX, sy: e.clientY, moved: false };
+  });
+  node.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (isPlayer() || state.placing || measure.on) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 5) drag.moved = true;
+    if (drag.moved) {
+      const p = getPin(id); const n = toNorm(e.clientX, e.clientY);
+      p.x = Math.min(1, Math.max(0, n.x)); p.y = Math.min(1, Math.max(0, n.y));
+      node.style.left = p.x * IMG_W + "px"; node.style.top = p.y * IMG_H + "px";
+    }
+  });
+  node.addEventListener("pointerup", e => {
+    if (!drag) return;
+    const moved = drag.moved; drag = null;
+    if (moved) { persist(getPin(id)); }
+    else if (measure.on) { const q = getPin(id); measureClick({ x: q.x, y: q.y }, q.title); }
+    else { select(id); }
+  });
+  node.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(id); }
+  });
+}
+
+function createPinAt({ x, y }) {
+  if (isPlayer()) return;
+  const now = Date.now();
+  const pin = {
+    id: uid(), mapId: CONFIG.mapId,
+    x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)),
+    title: "New pin", category: "landmark",
+    description: "", notes: "",
+    revealed: false,
+    createdAt: now, updatedAt: now,
+  };
+  state.pins.push(pin);
+  persist(pin);
+  select(pin.id, { focusTitle: true });
+}
+
+const saveTimers = new Map();
+function persist(pin, delay = 0) {
+  pin.updatedAt = Date.now();
+  clearTimeout(saveTimers.get(pin.id));
+  saveTimers.set(pin.id, setTimeout(async () => {
+    try { await store.save({ ...pin }); }
+    catch { toast("Could not save. Check your connection."); }
+  }, delay));
+}
+
+async function deletePin(id) {
+  state.pins = state.pins.filter(p => p.id !== id);
+  try { await store.remove(id); } catch { toast("Could not delete on the server."); }
+  select(null);
+}
+
+async function reload() {
+  try { state.pins = await store.list(); }
+  catch { toast("Could not load pins."); return; }
+  if (state.selectedId && !getPin(state.selectedId)) state.selectedId = null;
+  renderAll();
+}
+
+/* =====================================================================
+   SIDE PANEL
+   ===================================================================== */
+function select(id, opts = {}) {
+  state.selectedId = id;
+  renderAll();
+  if (id && opts.pan) centerOn(getPin(id));
+  if (id && opts.focusTitle) { const t = $("fTitle"); if (t) { t.focus(); t.select(); } }
+}
+
+function renderAll() {
+  renderPins();
+  renderChips();
+  renderList();
+  renderDetail();
+  $("status").textContent = isPlayer() ? "Player view" : store.label;
+  $("previewBtn").hidden = LOCKED_PLAYER;
+  $("previewBtn").setAttribute("aria-pressed", String(state.previewAsPlayer));
+  $("labelsBtn").setAttribute("aria-pressed", String(state.showLabels));
+  for (const id of ["addBtn", "exportBtn", "importBtn"]) $(id).hidden = isPlayer();
+  if (isPlayer() && state.placing) setPlacing(false);
+}
+
+function renderChips() {
+  const box = $("chips"); box.replaceChildren();
+  for (const [key, c] of Object.entries(CATEGORIES)) {
+    box.append(el("button", {
+      class: "chip", style: `--c:${c.color}`, "aria-pressed": String(!state.hiddenCats.has(key)),
+      onclick: () => { state.hiddenCats.has(key) ? state.hiddenCats.delete(key) : state.hiddenCats.add(key); renderAll(); },
+    }, el("i"), c.label));
+  }
+}
+
+function renderList() {
+  const list = $("list"); list.replaceChildren();
+  const pins = visiblePins().sort((a, b) => (a.title || "").localeCompare(b.title || ""));
+  $("listTitle").textContent = `Pins (${pins.length})`;
+  if (!pins.length) {
+    const msg = state.pins.length
+      ? "No pins match your search or filters."
+      : isPlayer()
+        ? "Your DM has not revealed any locations yet."
+        : "No pins yet. Choose Add pin, then click the map. Double-clicking the map works too.";
+    list.append(el("li", { class: "empty" }, msg));
+    return;
+  }
+  for (const p of pins) {
+    const c = CATEGORIES[p.category] || CATEGORIES.note;
+    list.append(el("li", {}, el("button", { onclick: () => select(p.id, { pan: true }) },
+      el("span", { class: "dot", style: `--c:${c.color}` }),
+      el("span", {},
+        el("span", { class: "t" }, p.title || "Untitled pin",
+          (!isPlayer() && !p.revealed) ? el("span", { class: "tag" }, "hidden") : null),
+        p.description ? el("span", { class: "s" }, p.description) : null))));
+  }
+}
+
+function renderDetail() {
+  const lv = $("listView"), dv = $("detailView");
+  const p = getPin(state.selectedId);
+  if (!p || (isPlayer() && !p.revealed)) {
+    lv.style.display = "flex"; dv.style.display = "none"; dv.hidden = true; return;
+  }
+  lv.style.display = "none"; dv.style.display = "flex"; dv.hidden = false;
+  const body = $("detailBody"); body.replaceChildren();
+  const cat = CATEGORIES[p.category] || CATEGORIES.note;
+
+  if (isPlayer()) {
+    body.append(
+      el("h2", { style: "margin-bottom:6px" }, p.title || "Untitled pin"),
+      el("p", { class: "hint", style: "margin-bottom:14px;display:flex;align-items:center;gap:8px" },
+        el("span", { class: "dot", style: `width:10px;height:10px;border-radius:50%;background:${cat.color};display:inline-block` }),
+        cat.label),
+      p.description ? el("p", { class: "readonly-desc" }, p.description)
+                    : el("p", { class: "hint" }, "No description yet."));
+    return;
+  }
+
+  const upd = (field, v, rerender) => {
+    p[field] = v; persist(p, 350);
+    if (rerender) { renderPins(); renderList(); }
+  };
+  const title = el("input", { type: "text", id: "fTitle", value: p.title, maxlength: "120",
+    oninput: e => upd("title", e.target.value, true) });
+  const category = el("select", { id: "fCat",
+    onchange: e => { upd("category", e.target.value, true); } },
+    Object.entries(CATEGORIES).map(([k, c]) => el("option", { value: k, selected: k === p.category }, c.label)));
+  const desc = el("textarea", { id: "fDesc", oninput: e => upd("description", e.target.value, true) });
+  desc.value = p.description;
+  const notes = el("textarea", { id: "fNotes", style: "min-height:140px", oninput: e => upd("notes", e.target.value) });
+  notes.value = p.notes;
+  const revealed = el("input", { type: "checkbox", id: "fRev", onchange: e => upd("revealed", e.target.checked, true) });
+  revealed.checked = !!p.revealed;
+
+  let armed = false, armTimer;
+  const delBtn = el("button", { class: "btn danger", onclick: () => {
+    if (!armed) {
+      armed = true; delBtn.textContent = "Click again to delete"; delBtn.classList.add("armed");
+      armTimer = setTimeout(() => { armed = false; delBtn.textContent = "Delete pin"; delBtn.classList.remove("armed"); }, 3000);
+    } else { clearTimeout(armTimer); deletePin(p.id); }
+  } }, "Delete pin");
+
+  body.append(
+    el("div", { class: "field" }, el("label", { for: "fTitle" }, "Title"), title),
+    el("div", { class: "field" }, el("label", { for: "fCat" }, "Type"), category),
+    el("div", { class: "field" }, el("label", { for: "fDesc" }, "Description"),
+      el("p", { class: "hint" }, "Players see this once the pin is revealed."), desc),
+    el("div", { class: "field" }, el("label", { for: "fNotes" }, "DM notes"),
+      el("p", { class: "hint" }, "Private. Never shown in player view."), notes),
+    el("div", { class: "field" },
+      el("label", { class: "check", for: "fRev" }, revealed,
+        el("span", {}, "Reveal to players",
+          el("span", { class: "hint", style: "display:block" }, "Unrevealed pins appear dashed on your map and are invisible to players.")))),
+    el("div", { class: "row" }, delBtn),
+    el("p", { class: "hint", style: "margin-top:14px" }, "Drag the pin on the map to move it."));
+}
+
+$("backBtn").onclick = () => select(null);
+$("centerBtn").onclick = () => { const p = getPin(state.selectedId); if (p) centerOn(p); };
+$("search").addEventListener("input", e => { state.search = e.target.value; renderPins(); renderList(); });
+
+/* =====================================================================
+   TOOLBAR
+   ===================================================================== */
+function setPlacing(on) {
+  state.placing = on;
+  vp.classList.toggle("placing", on);
+  $("banner").hidden = !on;
+  $("addBtn").setAttribute("aria-pressed", String(on));
+}
+$("addBtn").onclick = () => { if (measure.on) setMeasure(false); setPlacing(!state.placing); };
+$("labelsBtn").onclick = () => { state.showLabels = !state.showLabels; renderAll(); };
+$("previewBtn").onclick = () => { state.previewAsPlayer = !state.previewAsPlayer; renderAll(); };
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (measure.cal) { endCalibration(); return; }
+  if (measure.on) { setMeasure(false); return; }
+  if (state.placing) setPlacing(false);
+  else if (state.selectedId && document.activeElement?.tagName !== "TEXTAREA") select(null);
+});
+
+$("exportBtn").onclick = () => {
+  const data = { app: "flanaess-map-pins", version: 1, mapId: CONFIG.mapId, exportedAt: new Date().toISOString(), pins: state.pins };
+  const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" })),
+    download: `flanaess-pins-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove();
+  toast(`Exported ${state.pins.length} pins`);
+};
+$("importBtn").onclick = () => $("importFile").click();
+$("importFile").addEventListener("change", async e => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  try {
+    const data = JSON.parse(await file.text());
+    const incoming = Array.isArray(data) ? data : data.pins;
+    if (!Array.isArray(incoming)) throw new Error("no pins");
+    let added = 0, updated = 0;
+    for (const raw of incoming) {
+      if (typeof raw.x !== "number" || typeof raw.y !== "number") continue;
+      const pin = {
+        id: raw.id || uid(), mapId: CONFIG.mapId, x: raw.x, y: raw.y,
+        title: String(raw.title ?? ""), category: CATEGORIES[raw.category] ? raw.category : "note",
+        description: String(raw.description ?? ""), notes: String(raw.notes ?? ""),
+        revealed: !!raw.revealed, createdAt: raw.createdAt || Date.now(), updatedAt: raw.updatedAt || Date.now(),
+      };
+      const existing = getPin(pin.id);
+      if (existing) {
+        if (pin.updatedAt > existing.updatedAt) { Object.assign(existing, pin); await store.save({ ...existing }); updated++; }
+      } else { state.pins.push(pin); await store.save({ ...pin }); added++; }
+    }
+    renderAll();
+    toast(`Imported: ${added} new, ${updated} updated`);
+  } catch { toast("That file is not a valid pin export."); }
+});
+
+
+/* =====================================================================
+   DISTANCE TOOL
+   Routes follow the white roads read from the map (roads.js). Distances use
+   the scale bar: 100 miles is about 215 px on the 2576 px-wide map.
+   ===================================================================== */
+/* ---- road routing core ---- */
+function decodeRoads(R) {
+  const bin = atob(R.b64), n = R.w * R.h, g = new Uint8Array(n);
+  if (R.v === 2) {   // 2 bits per cell: 0 open ground, 1 road, 2 label gap, 3 sea or large lake
+    for (let i = 0; i < n; i++) g[i] = (bin.charCodeAt(i >> 2) >> (6 - 2 * (i & 3))) & 3;
+  } else {           // original 1 bit per cell
+    for (let i = 0; i < n; i++) g[i] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+  }
+  return { w: R.w, h: R.h, g };
+}
+
+class MinHeap {
+  constructor(cap = 1 << 16) { this.k = new Float32Array(cap); this.v = new Int32Array(cap); this.n = 0; }
+  push(key, val) {
+    if (this.n === this.k.length) {
+      const k2 = new Float32Array(this.n * 2); k2.set(this.k); this.k = k2;
+      const v2 = new Int32Array(this.n * 2); v2.set(this.v); this.v = v2;
+    }
+    let i = this.n++;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.k[p] <= key) break;
+      this.k[i] = this.k[p]; this.v[i] = this.v[p]; i = p;
+    }
+    this.k[i] = key; this.v[i] = val;
+  }
+  pop() {
+    const top = this.v[0]; this.n--;
+    if (this.n > 0) {
+      const key = this.k[this.n], val = this.v[this.n]; let i = 0;
+      for (;;) {
+        let c = 2 * i + 1; if (c >= this.n) break;
+        if (c + 1 < this.n && this.k[c + 1] < this.k[c]) c++;
+        if (this.k[c] >= key) break;
+        this.k[i] = this.k[c]; this.v[i] = this.v[c]; i = c;
+      }
+      this.k[i] = key; this.v[i] = val;
+    }
+    return top;
+  }
+}
+
+/* A* over the road grid. Road cells cost 1, other cells cost offCost, so the
+   route hugs roads but can cross gaps. Returns cell coordinates [[x,y],...]. */
+function findRoute(grid, ax, ay, bx, by, offCost = 6, gapCost = 2.5, waterCost = 40) {
+  const CST = [offCost, 1, Math.min(offCost, gapCost), waterCost];   // cost per cell: open, road, label gap, sea/lake
+  const { w, h, g } = grid;
+  const clampX = v => Math.max(0, Math.min(w - 1, v)), clampY = v => Math.max(0, Math.min(h - 1, v));
+  ax = clampX(ax); bx = clampX(bx); ay = clampY(ay); by = clampY(by);
+  const span = Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+  const m = Math.max(160, Math.round(span * 0.35));
+  const x0 = clampX(Math.min(ax, bx) - m), x1 = clampX(Math.max(ax, bx) + m);
+  const y0 = clampY(Math.min(ay, by) - m), y1 = clampY(Math.max(ay, by) + m);
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, N = bw * bh;
+  const gs = new Float32Array(N).fill(Infinity), par = new Int32Array(N).fill(-1), done = new Uint8Array(N);
+  const S = (ax - x0) + (ay - y0) * bw, T = (bx - x0) + (by - y0) * bw;
+  const hfn = (x, y) => { const dx = Math.abs(x - bx), dy = Math.abs(y - by); return (dx + dy) + (1.4142 - 2) * Math.min(dx, dy); };
+  const heap = new MinHeap();
+  gs[S] = 0; heap.push(hfn(ax, ay), S);
+  const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
+  while (heap.n) {
+    const u = heap.pop();
+    if (done[u]) continue;
+    done[u] = 1;
+    if (u === T) break;
+    const ux = u % bw, uy = (u / bw) | 0;
+    for (let d = 0; d < 8; d++) {
+      const vx = ux + DX[d], vy = uy + DY[d];
+      if (vx < 0 || vy < 0 || vx >= bw || vy >= bh) continue;
+      const v = vx + vy * bw;
+      if (done[v]) continue;
+      const step = (d < 4 ? 1 : 1.4142) * CST[g[(vx + x0) + (vy + y0) * w]];
+      const ng = gs[u] + step;
+      if (ng < gs[v]) { gs[v] = ng; par[v] = u; heap.push(ng + hfn(vx + x0, vy + y0), v); }
+    }
+  }
+  const out = [];
+  for (let c = T; c !== -1; c = par[c]) { out.push([(c % bw) + x0, ((c / bw) | 0) + y0]); if (c === S) break; }
+  return out.reverse();
+}
+
+/* Douglas-Peucker: removes grid staircase so lengths are not inflated. */
+function simplify(pts, eps) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const stack = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    let maxD = 0, idx = -1;
+    const [x1, y1] = pts[a], [x2, y2] = pts[b], dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dy * (pts[i][0] - x1) - dx * (pts[i][1] - y1)) / len;
+      if (d > maxD) { maxD = d; idx = i; }
+    }
+    if (maxD > eps && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
+function polyLength(pts) {
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  return L;
+}
+/* ---- end core ---- */
+
+const MILES_PER_UNIT_DEFAULT = 100 / 215.5; // miles per logical map unit (IMG_W = 2576 units across). Scale bar: 100 miles = 565 px of the 6754 px map
+const measure = {
+  on: false, mode: "roads", pts: [], legs: [], pace: 24,
+  milesPerUnit: MILES_PER_UNIT_DEFAULT, cal: null,
+};
+try {
+  const saved = JSON.parse(localStorage.getItem("flanaess-measure") || "{}");
+  if (saved.milesPerUnit > 0) measure.milesPerUnit = saved.milesPerUnit;
+  if (saved.pace > 0) measure.pace = saved.pace;
+  if (saved.mode === "free" || saved.mode === "roads") measure.mode = saved.mode;
+} catch { /* defaults */ }
+const saveMeasurePrefs = () => {
+  try { localStorage.setItem("flanaess-measure", JSON.stringify({ milesPerUnit: measure.milesPerUnit, pace: measure.pace, mode: measure.mode })); } catch { /* ignore */ }
+};
+
+let roadGrid = null, roadsWarned = false;
+function getRoads() {
+  if (roadGrid) return roadGrid;
+  if (!window.ROADS) return null;
+  roadGrid = decodeRoads(window.ROADS);
+  return roadGrid;
+}
+
+const legCache = new Map();
+function legBetween(a, b) {
+  const mode = b.mode === "free" ? "free" : "roads"; // each leg keeps the mode it was drawn in
+  const key = `${mode}|${a.x.toFixed(5)},${a.y.toFixed(5)}|${b.x.toFixed(5)},${b.y.toFixed(5)}`;
+  if (legCache.has(key)) return legCache.get(key);
+  const A = [a.x * IMG_W, a.y * IMG_H], Bp = [b.x * IMG_W, b.y * IMG_H];
+  let pts = [A, Bp];
+  if (mode === "roads") {
+    const g = getRoads();
+    if (g) {
+      const cell = IMG_W / g.w;
+      const r = findRoute(g, Math.floor(a.x * g.w), Math.floor(a.y * g.h), Math.floor(b.x * g.w), Math.floor(b.y * g.h), 6);
+      pts = simplify([A, ...r.map(([x, y]) => [(x + .5) * cell, (y + .5) * cell]), Bp], 2.5);
+    } else if (!roadsWarned) {
+      roadsWarned = true;
+      toast("roads.js was not found next to index.html. Measuring in straight lines.");
+    }
+  }
+  const leg = { pts, len: polyLength(pts), mode };
+  legCache.set(key, leg);
+  return leg;
+}
+const syncLegs = () => { measure.legs = measure.pts.slice(1).map((p, i) => legBetween(measure.pts[i], p)); };
+const fmtMiles = m => (m < 10 ? m.toFixed(1) : String(Math.round(m)));
+
+function setMeasure(on) {
+  measure.on = on;
+  if (!on) endCalibration(true);
+  if (on) { setPlacing(false); }
+  vp.classList.toggle("placing", on || state.placing);
+  $("measureBtn").setAttribute("aria-pressed", String(on));
+  renderMeasure();
+}
+function measureClick(n, name) {
+  if (measure.cal) {
+    if (measure.cal.pts.length < 2) measure.cal.pts.push({ x: n.x, y: n.y });
+    if (measure.cal.pts.length === 2) { $("mCalForm").hidden = false; $("mBanner").hidden = true; $("mCalMiles").focus(); $("mCalMiles").select(); }
+    renderMeasure();
+    return;
+  }
+  measure.pts.push({ x: n.x, y: n.y, name: name || "", mode: measure.mode });
+  syncLegs();
+  renderMeasure();
+}
+function undoPoint() {
+  if (measure.cal) { measure.cal.pts.pop(); $("mCalForm").hidden = true; startBanner(); renderMeasure(); return; }
+  measure.pts.pop(); syncLegs(); renderMeasure();
+}
+function startBanner() {
+  const b = $("mBanner"), n = measure.cal ? measure.cal.pts.length : 2;
+  b.textContent = n === 0 ? "Click the 0 mile mark of the scale bar." : "Click the far end of the scale bar (the 100 mile mark).";
+  b.hidden = n >= 2;
+}
+function startCalibration() {
+  measure.cal = { pts: [] };
+  $("mCalForm").hidden = true;
+  startBanner();
+  renderMeasure();
+}
+function endCalibration(silent) {
+  measure.cal = null;
+  $("mBanner").hidden = true; $("mCalForm").hidden = true;
+  if (!silent) renderMeasure();
+}
+function applyCalibration() {
+  const miles = parseFloat($("mCalMiles").value);
+  const [a, b] = measure.cal.pts;
+  const units = Math.hypot((a.x - b.x) * IMG_W, (a.y - b.y) * IMG_H);
+  if (!(miles > 0) || units < 1) { toast("Enter the miles between the two points."); return; }
+  measure.milesPerUnit = miles / units;
+  saveMeasurePrefs();
+  endCalibration(true);
+  renderMeasure();
+  toast("Scale updated");
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+let mSvg = null;
+function ensureRouteSvg() {
+  if (!mSvg) { mSvg = document.createElementNS(SVGNS, "svg"); mSvg.setAttribute("class", "mroute"); stage.prepend(mSvg); }
+  mSvg.setAttribute("viewBox", `0 0 ${IMG_W} ${IMG_H}`);
+  mSvg.setAttribute("width", IMG_W); mSvg.setAttribute("height", IMG_H);
+  return mSvg;
+}
+function polyline(points, cls) {
+  const pl = document.createElementNS(SVGNS, "polyline");
+  pl.setAttribute("class", cls);
+  pl.setAttribute("points", points.map(q => q[0].toFixed(1) + "," + q[1].toFixed(1)).join(" "));
+  return pl;
+}
+
+function makeWaypoint(label, cls, idx, kind) {
+  const n = el("div", { class: "wp" + (cls ? " " + cls : ""), title: kind === "cal" ? "Drag to adjust" : "Drag to move. Double-click to remove." }, label);
+  let drag = null;
+  n.addEventListener("pointerdown", e => { e.stopPropagation(); n.setPointerCapture(e.pointerId); drag = { sx: e.clientX, sy: e.clientY, moved: false }; });
+  n.addEventListener("pointermove", e => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    const q = toNorm(e.clientX, e.clientY);
+    const pt = kind === "cal" ? measure.cal.pts[idx] : measure.pts[idx];
+    pt.x = Math.min(1, Math.max(0, q.x)); pt.y = Math.min(1, Math.max(0, q.y));
+    n.style.left = pt.x * IMG_W + "px"; n.style.top = pt.y * IMG_H + "px";
+  });
+  n.addEventListener("pointerup", () => {
+    if (drag && drag.moved) { if (kind !== "cal") syncLegs(); renderMeasure(); }
+    drag = null;
+  });
+  if (kind !== "cal") n.addEventListener("dblclick", e => { e.stopPropagation(); measure.pts.splice(idx, 1); syncLegs(); renderMeasure(); });
+  return n;
+}
+
+function renderMeasure() {
+  const svg = ensureRouteSvg();
+  svg.replaceChildren();
+  stage.querySelectorAll(".wp").forEach(n => n.remove());
+  const card = $("measureCard");
+  card.hidden = !measure.on;
+  if (!measure.on) return;
+
+  // route lines
+  for (const l of measure.legs) svg.append(polyline(l.pts, "casing"));
+  for (const l of measure.legs) svg.append(polyline(l.pts, "line" + (l.mode === "free" ? " free" : "")));
+  if (measure.cal && measure.cal.pts.length === 2) {
+    const [a, b] = measure.cal.pts, seg = [[a.x * IMG_W, a.y * IMG_H], [b.x * IMG_W, b.y * IMG_H]];
+    svg.append(polyline(seg, "casing"), polyline(seg, "line free"));
+  }
+
+  // waypoints with running totals
+  let cum = 0;
+  measure.pts.forEach((pt, i) => {
+    if (i > 0) cum += measure.legs[i - 1].len * measure.milesPerUnit;
+    const n = makeWaypoint(String(i + 1), "", i, "pt");
+    n.style.left = pt.x * IMG_W + "px"; n.style.top = pt.y * IMG_H + "px";
+    if (i > 0) n.append(el("span", { class: "d" }, fmtMiles(cum) + " mi"));
+    stage.append(n);
+  });
+  if (measure.cal) measure.cal.pts.forEach((pt, i) => {
+    const n = makeWaypoint(i === 0 ? "A" : "B", "cal", i, "cal");
+    n.style.left = pt.x * IMG_W + "px"; n.style.top = pt.y * IMG_H + "px";
+    stage.append(n);
+  });
+
+  // card
+  const total = measure.legs.reduce((t, l) => t + l.len, 0) * measure.milesPerUnit;
+  $("mMiles").textContent = fmtMiles(total);
+  const days = total / measure.pace;
+  $("mTime").textContent = total > 0
+    ? (days < 1 ? `About ${Math.max(1, Math.round(days * 8))} hours of travel` : `About ${days.toFixed(1)} days of travel`)
+    : "";
+  const legs = $("mLegs"); legs.replaceChildren();
+  measure.legs.forEach((l, i) => {
+    const a = measure.pts[i], b = measure.pts[i + 1];
+    const flip = el("button", { class: "m-flip", title: "Switch this leg between roads and free form" }, l.mode === "free" ? "Free" : "Roads");
+    flip.onclick = () => { b.mode = l.mode === "free" ? "roads" : "free"; syncLegs(); renderMeasure(); };
+    legs.append(el("li", {}, `${a.name || "Point " + (i + 1)} to ${b.name || "Point " + (i + 2)}: ${fmtMiles(l.len * measure.milesPerUnit)} mi `, flip));
+  });
+  legs.hidden = measure.legs.length < 1;
+  $("mRoads").setAttribute("aria-pressed", String(measure.mode === "roads"));
+  $("mFree").setAttribute("aria-pressed", String(measure.mode === "free"));
+  $("mHint").textContent = measure.cal ? "Click two points a known distance apart on the scale bar, then enter the miles."
+    : measure.pts.length === 0 ? "Click the map or a pin to start. Routes cross open ground where the map shows no road."
+    : "Click to add points. The Follow roads / Free form switch applies to the next leg you add, so switch it to cut across country or follow a river. Use the button beside a leg to change that leg. Drag a point to move it; double-click to remove it.";
+  const custom = Math.abs(measure.milesPerUnit - MILES_PER_UNIT_DEFAULT) > 1e-9;
+  $("mScaleNote").hidden = !custom || !!measure.cal;
+  $("mScaleText").textContent = "Using a custom scale.";
+}
+
+$("measureBtn").onclick = () => setMeasure(!measure.on);
+$("mDone").onclick = () => setMeasure(false);
+$("mUndo").onclick = undoPoint;
+$("mClear").onclick = () => { measure.pts = []; measure.legs = []; renderMeasure(); };
+$("mCalBtn").onclick = () => (measure.cal ? endCalibration() : startCalibration());
+$("mCalApply").onclick = applyCalibration;
+$("mCalCancel").onclick = () => endCalibration();
+$("mScaleReset").onclick = () => { measure.milesPerUnit = MILES_PER_UNIT_DEFAULT; saveMeasurePrefs(); renderMeasure(); };
+$("mRoads").onclick = () => { measure.mode = "roads"; saveMeasurePrefs(); renderMeasure(); };
+$("mFree").onclick = () => { measure.mode = "free"; saveMeasurePrefs(); renderMeasure(); };
+$("mPace").value = measure.pace;
+$("mPace").addEventListener("input", e => {
+  const v = parseFloat(e.target.value);
+  if (v > 0) { measure.pace = v; saveMeasurePrefs(); renderMeasure(); }
+});
+document.addEventListener("keydown", e => {
+  if (!measure.on || e.key !== "Backspace") return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+  e.preventDefault(); undoPoint();
+});
+img.addEventListener("load", renderMeasure);
+if (img.complete && img.naturalWidth) renderMeasure();
+
+/* =====================================================================
+   START
+   ===================================================================== */
+const loadScript = src => new Promise((ok, fail) => {
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => fail(new Error("Could not load " + src));
+  document.head.append(s);
+});
+async function initObr() {
+  await loadScript("obr-sdk.js");
+  const OBR = window.OBRSDK.default;
+  await new Promise((ok, fail) => {
+    if (OBR.isReady) return ok();
+    OBR.onReady(ok); setTimeout(() => fail(new Error("Owlbear did not respond")), 10000);
+  });
+  const role = await OBR.player.getRole();
+  LOCKED_PLAYER = role !== "GM";
+  const obrStore = new ObrStore(OBR, role, CONFIG.mapId);
+  if (obrStore.gm) {
+    // Fresh browser for the GM: recover the pins players can already see, so nothing visible is lost.
+    const have = await obrStore.local.list();
+    const shared = obrStore._parse(await OBR.room.getMetadata());
+    obrStore.prevN = Number((await OBR.room.getMetadata())[OBR_NS + "/n"]) || 0;
+    if (!have.length && shared.length) for (const p of shared) await obrStore.local.save(p);
+    else await obrStore.publish();
+  }
+  store = obrStore;
+  if (OBR_MODAL) {
+    $("closeBtn").hidden = false;
+    $("closeBtn").onclick = () => OBR.modal.close("flanaess-map");
+  }
+}
+
+(async function start() {
+  if (OBR_MODE) {
+    try { await initObr(); }
+    catch (e) { toast("Owlbear connection failed. Showing local pins only. " + e.message); }
+  }
+  if (LOCKED_PLAYER) document.title = "Flanaess Map";
+  store.onChange(reload);
+  reload();
+})();
+</script>
+</body>
+</html>
