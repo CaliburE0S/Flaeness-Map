@@ -249,7 +249,7 @@
     bar.style.background = bad ? "#8b1a1a" : "#222";
     bar.textContent = t;
   }
-  window.__say = say;
+  window.__say = say; window.__bar = function () { return bar; };
   say("page " + (location.search.match(/v=(\d+)/) || [0, "?"])[1] + " loading");
   window.addEventListener("error", function (e) {
     var t = e.target && e.target !== window ? "FAILED TO LOAD " + (e.target.src || e.target.href) : "ERROR " + e.message + " (line " + e.lineno + ")";
@@ -601,7 +601,7 @@ function centerOn(pin, atLeast = 0.7) {
 
 function onImageReady() { sizeStage(); resizeCanvas(); fitView(); renderPins(); }
 img.addEventListener("load", onImageReady);
-if (img.complete && img.naturalWidth) onImageReady();
+if (img.complete && img.naturalWidth) setTimeout(onImageReady, 0); // cached image: wait until the whole script has set up
 img.addEventListener("error", () => toast("Could not load map.jpg. Keep it in the same folder as index.html."));
 window.addEventListener("resize", () => { resizeCanvas(); if (view.k <= minK / 0.85 * 1.001) fitView(); });
 
@@ -1282,7 +1282,7 @@ document.addEventListener("keydown", e => {
   e.preventDefault(); undoPoint();
 });
 img.addEventListener("load", renderMeasure);
-if (img.complete && img.naturalWidth) renderMeasure();
+if (img.complete && img.naturalWidth) setTimeout(renderMeasure, 0);
 
 /* =====================================================================
    START
@@ -1333,14 +1333,7 @@ function setupModalClose() {
 
 /* The map and tools start at once with this browser's own pins. If Owlbear connects, the shared
    store takes over a moment later. A slow or failed Owlbear connection never blocks the page. */
-if (OBR_MODE) { // temporary diagnostics: shows which mouse events reach the page
-  let evN = 0;
-  for (const t of ["pointerdown", "mousedown", "mouseup", "click"]) {
-    document.addEventListener(t, e => setStatus(`v${params.get("v") || "?"} ${t} on ${e.target.id || e.target.className || e.target.tagName} #${++evN}`), true);
-  }
-  setStatus("v" + (params.get("v") || "?") + " script running");
-}
-window.__appStarted = true; if (window.__say) window.__say("app started (v" + (params.get("v") || "?") + ")");
+window.__appStarted = true; if (window.__say) { window.__say("app started"); setTimeout(() => { const b = window.__bar && window.__bar(); if (b && b.textContent === "app started") b.remove(); }, 2500); }
 setupModalClose();
 store.onChange(reload);
 reload();
