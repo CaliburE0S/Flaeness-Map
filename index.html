@@ -1267,29 +1267,31 @@ const loadScript = src => new Promise((ok, fail) => {
   const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => fail(new Error("Could not load " + src));
   document.head.append(s);
 });
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what + " timed out")), ms))]);
+const setStatus = t => { const n = $("status"); if (n) n.textContent = t; };
+window.addEventListener("error", e => setStatus("Error: " + e.message));
+window.addEventListener("unhandledrejection", e => setStatus("Error: " + (e.reason && e.reason.message || e.reason)));
+
 async function initObr() {
+  setStatus("Connecting to Owlbear...");
   await loadScript("obr-sdk.js?v=" + (params.get("v") || "1"));
   const OBR = window.OBRSDK.default;
-  await new Promise((ok, fail) => {
-    if (OBR.isReady) return ok();
-    OBR.onReady(ok); setTimeout(() => fail(new Error("Owlbear did not respond")), 10000);
-  });
-  const role = await OBR.player.getRole();
+  await withTimeout(new Promise(ok => (OBR.isReady ? ok() : OBR.onReady(ok))), 10000, "Owlbear connection");
+  const role = await withTimeout(OBR.player.getRole(), 5000, "Owlbear role check");
   LOCKED_PLAYER = role !== "GM";
-  if (!OBR_MODAL) { // popover mode: size the window to most of the browser window
-    try {
-      await OBR.action.setWidth(Math.max(500, Math.min(1800, Math.round(window.outerWidth * 0.92))));
-      await OBR.action.setHeight(Math.max(400, Math.min(1100, Math.round(window.outerHeight * 0.8))));
-    } catch { /* keep the manifest size */ }
+  if (!OBR_MODAL) { // popover mode: size the window to most of the browser window (not awaited, cosmetic)
+    Promise.resolve().then(() => OBR.action.setWidth(Math.max(500, Math.min(1800, Math.round(window.outerWidth * 0.92)))))
+      .then(() => OBR.action.setHeight(Math.max(400, Math.min(1100, Math.round(window.outerHeight * 0.8))))).catch(() => {});
   }
   const obrStore = new ObrStore(OBR, role, CONFIG.mapId);
   if (obrStore.gm) {
     // Fresh browser for the GM: recover the pins players can already see, so nothing visible is lost.
     const have = await obrStore.local.list();
-    const shared = obrStore._parse(await OBR.room.getMetadata());
-    obrStore.prevN = Number((await OBR.room.getMetadata())[OBR_NS + "/n"]) || 0;
+    const md = await withTimeout(OBR.room.getMetadata(), 5000, "Owlbear room data");
+    const shared = obrStore._parse(md);
+    obrStore.prevN = Number(md[OBR_NS + "/n"]) || 0;
     if (!have.length && shared.length) for (const p of shared) await obrStore.local.save(p);
-    else await obrStore.publish();
+    else await withTimeout(obrStore.publish(), 5000, "Publishing pins");
   }
   store = obrStore;
 }
@@ -1305,16 +1307,18 @@ function setupModalClose() {
   });
 }
 
-(async function start() {
-  if (OBR_MODE) {
-    try { await initObr(); }
-    catch (e) { toast("Owlbear connection failed. Showing local pins only. " + e.message); }
-  }
-  setupModalClose();
-  if (LOCKED_PLAYER) document.title = "Flanaess Map";
-  store.onChange(reload);
-  reload();
-})();
+/* The map and tools start at once with this browser's own pins. If Owlbear connects, the shared
+   store takes over a moment later. A slow or failed Owlbear connection never blocks the page. */
+setupModalClose();
+store.onChange(reload);
+reload();
+if (OBR_MODE) {
+  initObr().then(() => {
+    if (LOCKED_PLAYER) document.title = "Flanaess Map";
+    store.onChange(reload);
+    reload();
+  }).catch(e => { setStatus("Owlbear: " + e.message); toast("Owlbear connection failed. Showing local pins only. " + e.message); });
+}
 </script>
 </body>
 </html>
